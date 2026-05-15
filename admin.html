@@ -92,14 +92,12 @@ textarea{resize:vertical}
     <div class="tab" onclick="aTab('add',this)">录入报名</div>
   </div>
 
-  <!-- 报名概况 -->
   <div id="a-overview">
     <div class="stat-row" id="aStats"></div>
     <div class="prog-wrap" id="aProg"></div>
     <div id="aList"></div>
   </div>
 
-  <!-- 员工名单 -->
   <div id="a-import" style="display:none">
     <div class="sub-tabs">
       <div class="sub-tab on" onclick="stab('excel',this)">📊 Excel导入</div>
@@ -120,7 +118,6 @@ textarea{resize:vertical}
           <div style="font-size:12px;color:#888;margin-top:4px">支持 .xlsx / .xls / .csv 格式</div>
         </div>
         <div id="xlsMsg"></div>
-        <div id="xlsPreview"></div>
       </div>
     </div>
     <div id="st-manual" style="display:none">
@@ -147,7 +144,6 @@ textarea{resize:vertical}
     </div>
   </div>
 
-  <!-- 录入报名 -->
   <div id="a-add" style="display:none">
     <div class="card card-gn">
       <h3>管理员录入报名</h3>
@@ -156,8 +152,7 @@ textarea{resize:vertical}
       <hr class="divider">
       <h3>小朋友（最多2名）</h3>
       <div class="fam-box"><div class="fam-hd"><span style="font-size:12px;font-weight:700">🧒 宝贝1</span><span style="font-size:10px;color:#C0392B;font-weight:700">必填</span></div>
-        <label>姓名</label><input type="text" id="ak1n" placeholder="小朋友姓名">
-        <label>身份证</label><input type="text" id="ak1i" placeholder="18位身份证号码">
+        <label>姓名</label><input type="text" id="ak1n"><label>身份证</label><input type="text" id="ak1i">
       </div>
       <div class="fam-box"><div class="fam-hd"><span style="font-size:12px;font-weight:700">🧒 宝贝2</span><span style="font-size:10px;color:#888">可选</span></div>
         <label>姓名</label><input type="text" id="ak2n"><label>身份证</label><input type="text" id="ak2i">
@@ -174,42 +169,54 @@ textarea{resize:vertical}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script>
-const MAX=20, SK='aq_camp';
-const COLS=['#D4A800','#059669','#1D6FA8','#6D3FAB','#D94F4F','#C96B2A','#C4345A','#1A9E8F','#4A7A8A','#2E5F7A','#B5282F','#1E7A6A','#B08010','#C4762A','#1A4A5A'];
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getDatabase, ref, onValue, set, push, update, remove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
+const firebaseConfig = {
+  apiKey: "AIzaSyAh0Mzt1RKHx2JYbwMwpAKLnz9GzGxgXo8",
+  authDomain: "ai-camp-d38d8.firebaseapp.com",
+  databaseURL: "https://ai-camp-d38d8-default-rtdb.firebaseio.com",
+  projectId: "ai-camp-d38d8",
+  storageBucket: "ai-camp-d38d8.firebasestorage.app",
+  messagingSenderId: "1051217675854",
+  appId: "1:1051217675854:web:a35c727aeb73b5db59251f"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+const MAX=20;
+const COLS=['#D4A800','#059669','#1D6FA8','#6D3FAB','#D94F4F','#C96B2A','#C4345A','#1A9E8F','#4A7A8A','#2E5F7A','#B5282F','#1E7A6A','#B08010','#C4762A','#1A4A5A'];
 const NOW=new Date(), CY=NOW.getFullYear(), CM=NOW.getMonth()+1;
 const IS_ODD=CM%2===1;
 const AGE_DESC=IS_ODD?'8-12岁（含8岁和12岁）':'8岁以下（不含8岁）';
 
-function calcAge(idNum){
-  if(!idNum||idNum.length!==18)return null;
-  const y=parseInt(idNum.substr(6,4)),m=parseInt(idNum.substr(10,2)),d=parseInt(idNum.substr(12,2));
-  if(isNaN(y)||isNaN(m)||isNaN(d))return null;
-  let age=CY-y;if(CM<m||(CM===m&&NOW.getDate()<d))age--;
-  return age<0?null:age;
-}
-function ageOk(idNum){const age=calcAge(idNum);if(age===null)return null;return IS_ODD?(age>=8&&age<=12):(age<8);}
-function hasMatchKid(reg){return (reg.kids||[]).some(k=>k.name&&ageOk(k.id)===true);}
-function matchKidCount(reg){return (reg.kids||[]).filter(k=>k.name&&ageOk(k.id)===true).length;}
+let employees={}, regs={};
 
-function loadState(){try{const r=localStorage.getItem(SK);if(r)return JSON.parse(r);}catch(e){}return {employees:{},regs:[]};}
-function saveState(s){try{localStorage.setItem(SK,JSON.stringify(s));}catch(e){}}
-let S=loadState();
-
+// 装饰点
 (function(){
   const tb=document.getElementById('topbar');
   ['#fff','#FFD166','#06D6A0'].forEach(cl=>{for(let i=0;i<4;i++){const d=document.createElement('div');d.className='dot';const sz=Math.random()*12+5;d.style.cssText=`width:${sz}px;height:${sz}px;background:${cl};opacity:.15;top:${Math.random()*100}%;left:${Math.random()*100}%;position:absolute`;tb.appendChild(d);}});
 })();
 
+// 实时监听
+onValue(ref(db,'employees'), snap=>{ employees=snap.val()||{}; renderEmpManage(); });
+onValue(ref(db,'regs'), snap=>{ regs=snap.val()||{}; rAStats(); rAList(); });
+
 function fmt(iso){const d=new Date(iso);return`${d.getMonth()+1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;}
 function g(id){const el=document.getElementById(id);return el?el.value.trim():'';}
+function getRegsArr(){return Object.entries(regs).map(([k,v])=>({...v,_key:k}));}
+function getActive(){return getRegsArr().filter(r=>r.status!=='abandoned'&&(r.status!=='registered'||(r.kids||[]).filter(k=>k.name).length>0));}
 
-function getActive(){return S.regs.filter(r=>r.status!=='abandoned'&&(r.status!=='registered'||(r.kids||[]).filter(k=>k.name).length>0));}
+function calcAge(idNum){if(!idNum||idNum.length!==18)return null;const y=parseInt(idNum.substr(6,4)),m=parseInt(idNum.substr(10,2)),d=parseInt(idNum.substr(12,2));if(isNaN(y)||isNaN(m)||isNaN(d))return null;let age=CY-y;if(CM<m||(CM===m&&NOW.getDate()<d))age--;return age<0?null:age;}
+function ageOk(idNum){const age=calcAge(idNum);if(age===null)return null;return IS_ODD?(age>=8&&age<=12):(age<8);}
+function hasMatchKid(reg){return (reg.kids||[]).some(k=>k.name&&ageOk(k.id)===true);}
+function matchKidCount(reg){return (reg.kids||[]).filter(k=>k.name&&ageOk(k.id)===true).length;}
 
-function calcQ(regs){
-  const grpA=regs.filter(r=>hasMatchKid(r)||r.status==='attending').sort((a,b)=>new Date(a.regTime)-new Date(b.regTime));
-  const grpB=regs.filter(r=>!hasMatchKid(r)&&r.status!=='attending').sort((a,b)=>new Date(a.regTime)-new Date(b.regTime));
+function calcQ(regsArr){
+  const grpA=regsArr.filter(r=>hasMatchKid(r)||r.status==='attending').sort((a,b)=>new Date(a.regTime)-new Date(b.regTime));
+  const grpB=regsArr.filter(r=>!hasMatchKid(r)&&r.status!=='attending').sort((a,b)=>new Date(a.regTime)-new Date(b.regTime));
   const ordered=[...grpA,...grpB];
   let kc=0,overUsed=false;
   return ordered.map((r,i)=>{
@@ -225,13 +232,11 @@ function calcQ(regs){
   });
 }
 
-function renderAdmin(){S=loadState();rAStats();rAList();}
-
 function rAStats(){
   const active=getActive(),q=calcQ(active);
   const kIn=q.filter(x=>x.selected&&x.r.status!=='attending').reduce((s,x)=>s+x.mk,0);
-  const att=S.regs.filter(r=>r.status==='attending').length;
-  const abn=S.regs.filter(r=>r.status==='abandoned').length;
+  const att=getRegsArr().filter(r=>r.status==='attending').length;
+  const abn=getRegsArr().filter(r=>r.status==='abandoned').length;
   document.getElementById('aStats').innerHTML=`
     <div class="stat-box s-or"><div class="stat-num sn-or">${active.length}</div><div class="stat-lbl">报名人数</div></div>
     <div class="stat-box s-gn"><div class="stat-num sn-gn">${kIn}</div><div class="stat-lbl">已入选</div></div>
@@ -253,7 +258,7 @@ function rAList(){
     if(x.r.status==='attending') chip=cs('#0F6E56','#fff','已参加');
     else if(x.selected)          chip=cs('#0C447C','#fff','已入选');
     else                         chip=cs('#854F0B','#fff','排队中');
-    const attBtn=x.r.status!=='attending'?`<button class="btn btn-success btn-sm" onclick="aAttend('${x.r.rid}')">参加✓</button>`:'';
+    const attBtn=x.r.status!=='attending'?`<button class="btn btn-success btn-sm" onclick="aAttend('${x.r._key}')">参加✓</button>`:'';
     html+=`<div class="list-item">
       <div class="rank-badge ${rbCls}">${i+1}</div>
       <div class="avatar" style="background:${col}22;color:${col};border:2px solid ${col}44">${init}</div>
@@ -261,130 +266,118 @@ function rAList(){
         <div class="info-name">${x.r.empName} <span style="font-size:11px;font-weight:400;color:#aaa">${x.r.empId}</span></div>
         <div class="info-sub">小朋友 ${x.totalK}名 · 成人 ${(x.r.adults||[]).filter(a=>a.name).length}名 · ${fmt(x.r.regTime)}</div>
       </div>
-      <div class="actions">${chip}${attBtn}<button class="btn btn-danger btn-sm" onclick="aAbandon('${x.r.rid}')">放弃</button></div>
+      <div class="actions">${chip}${attBtn}<button class="btn btn-danger btn-sm" onclick="aAbandon('${x.r._key}','${x.r.empName}')">放弃</button></div>
     </div>`;
   });
   el.innerHTML=html+'</div>';
 }
 
-function aAttend(rid){S=loadState();const r=S.regs.find(x=>x.rid===rid);if(!r)return;r.status='attending';saveState(S);renderAdmin();}
-function aAbandon(rid){S=loadState();const r=S.regs.find(x=>x.rid===rid);if(!r||!confirm(`确认将 ${r.empName} 的报名改为放弃？`))return;r.status='abandoned';saveState(S);renderAdmin();}
+window.aAttend=async function(key){await update(ref(db,`regs/${key}`),{status:'attending'});};
+window.aAbandon=async function(key,name){if(!confirm(`确认将 ${name} 的报名改为放弃？`))return;await update(ref(db,`regs/${key}`),{status:'abandoned'});};
 
-function downloadTpl(){
-  if(typeof XLSX==='undefined'){showMsg('xlsMsg','正在加载，请稍后再试','a-err');return;}
+// Excel
+window.downloadTpl=function(){
+  if(typeof XLSX==='undefined')return;
   const wb=XLSX.utils.book_new();
-  const ws=XLSX.utils.aoa_to_sheet([['工号','姓名'],['E001','张三（示例，可删除）'],['E002','李四（示例，可删除）']]);
+  const ws=XLSX.utils.aoa_to_sheet([['工号','姓名'],['E001','张三（示例）'],['E002','李四（示例）']]);
   ws['!cols']=[{wch:12},{wch:16}];
   XLSX.utils.book_append_sheet(wb,ws,'员工名单');
   XLSX.writeFile(wb,'员工名单导入模板.xlsx');
-}
+};
 
-function handleFile(inp){
+window.handleFile=function(inp){
   const file=inp.files[0];if(!file)return;
   const reader=new FileReader();
-  reader.onload=function(e){
+  reader.onload=async function(e){
     try{
       const data=new Uint8Array(e.target.result);
       const wb=XLSX.read(data,{type:'array'});
       const ws=wb.Sheets[wb.SheetNames[0]];
       const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
-      S=loadState();let added=0,skipped=0;
-      rows.slice(1).forEach(row=>{
+      let added=0;
+      for(const row of rows.slice(1)){
         const id=String(row[0]||'').trim(),name=String(row[1]||'').trim();
-        if(!id||!name)return;
-        if(S.employees[id]){skipped++;return;}
-        S.employees[id]=name;added++;
-      });
-      saveState(S);
-      showMsg('xlsMsg',`导入完成：新增 ${added} 人${skipped?'，跳过 '+skipped+' 人':''}  ✓`,'a-ok');
-      renderEmpManage();
+        if(!id||!name)continue;
+        if(!employees[id]){await set(ref(db,`employees/${id}`),name);added++;}
+      }
+      showMsg('xlsMsg',`导入完成：新增 ${added} 人 ✓`,'a-ok');
     }catch(err){showMsg('xlsMsg','文件解析失败，请使用模板格式','a-err');}
   };
   reader.readAsArrayBuffer(file);inp.value='';
-}
+};
 
-function checkNewEmp(){
-  S=loadState();
+window.checkNewEmp=function(){
   const id=g('newEmpId'),el=document.getElementById('newEmpIdMsg');
   if(!id){el.textContent='';return;}
-  if(S.employees[id]){el.textContent=`工号 ${id} 已存在（${S.employees[id]}）`;el.style.color='#C0392B';}
+  if(employees[id]){el.textContent=`工号 ${id} 已存在（${employees[id]}）`;el.style.color='#C0392B';}
   else{el.textContent='工号可用 ✓';el.style.color='#0F6E56';}
-}
+};
 
-function addEmp(){
-  S=loadState();
+window.addEmp=async function(){
   const id=g('newEmpId'),name=g('newEmpName');
-  if(!id){showMsg('manualMsg','请填写工号','a-err');return;}
-  if(!name){showMsg('manualMsg','请填写姓名','a-err');return;}
-  if(S.employees[id]){showMsg('manualMsg',`工号 ${id} 已存在，请修改工号或先删除原记录`,'a-err');return;}
-  S.employees[id]=name;saveState(S);
-  document.getElementById('newEmpId').value='';
-  document.getElementById('newEmpName').value='';
+  if(!id||!name){showMsg('manualMsg','请填写工号和姓名','a-err');return;}
+  if(employees[id]){showMsg('manualMsg','工号已存在','a-err');return;}
+  await set(ref(db,`employees/${id}`),name);
+  document.getElementById('newEmpId').value='';document.getElementById('newEmpName').value='';
   document.getElementById('newEmpIdMsg').textContent='';
-  showMsg('manualMsg',`${name}（${id}）已成功添加 ✓`,'a-ok');
-  renderEmpManage();
-}
+  showMsg('manualMsg',`${name}（${id}）已添加 ✓`,'a-ok');
+};
 
 function renderEmpManage(){
-  S=loadState();
   const kw=(document.getElementById('empSearch')||{}).value||'';
   const q=kw.trim().toLowerCase();
-  const emps=Object.entries(S.employees);
+  const emps=Object.entries(employees);
   const filtered=q?emps.filter(([id,name])=>id.toLowerCase().includes(q)||name.includes(q)):emps;
   const cnt=document.getElementById('empTotal');if(cnt)cnt.textContent=emps.length;
   const el=document.getElementById('empManageList');if(!el)return;
   if(!filtered.length){el.innerHTML=`<div style="text-align:center;padding:1.5rem;color:#aaa;font-style:italic">${q?'未找到匹配员工':'暂无员工数据'}</div>`;return;}
   el.innerHTML=filtered.map(([id,name])=>`
     <div class="emp-row">
-      <span class="emp-id">${id}</span>
-      <span class="emp-name">${name}</span>
+      <span class="emp-id">${id}</span><span class="emp-name">${name}</span>
       <button class="emp-del" onclick="delEmp('${id}','${name}')">删除</button>
     </div>`).join('');
 }
+window.renderEmpManage=renderEmpManage;
 
-function delEmp(id,name){
-  if(!confirm(`确认从名单中删除「${name}（${id}）」？\n注意：该员工已有的报名记录不会被删除。`))return;
-  S=loadState();delete S.employees[id];saveState(S);renderEmpManage();
-}
+window.delEmp=async function(id,name){
+  if(!confirm(`确认删除「${name}（${id}）」？`))return;
+  await remove(ref(db,`employees/${id}`));
+};
 
-function aMatch(){S=loadState();document.getElementById('aEmpName').value=S.employees[g('aEmpId')]||'';}
+window.aMatch=function(){document.getElementById('aEmpName').value=employees[g('aEmpId')]||'';};
 
-function aDoReg(){
-  S=loadState();
-  const empId=g('aEmpId'),empName=S.employees[empId];
+window.aDoReg=async function(){
+  const empId=g('aEmpId'),empName=employees[empId];
   if(!empName){showMsg('addMsg','工号不存在','a-err');return;}
-  if(S.regs.find(r=>r.empId===empId&&r.status==='registered')){showMsg('addMsg','该员工已有进行中的报名记录','a-err');return;}
+  const hasActive=getRegsArr().find(r=>r.empId===empId&&r.status==='registered');
+  if(hasActive){showMsg('addMsg','该员工已有进行中的报名记录','a-err');return;}
   const kids=[{name:g('ak1n'),id:g('ak1i')},{name:g('ak2n'),id:g('ak2i')}].filter(k=>k.name);
   if(!kids.length){showMsg('addMsg','请至少填写1名小朋友信息','a-err');return;}
   const adults=[{name:g('aa1n'),id:g('aa1i')},{name:g('aa2n'),id:g('aa2i')},{name:g('aa3n'),id:g('aa3i')}].filter(a=>a.name);
-  S.regs.push({rid:'r'+Date.now(),empId,empName,kids,adults,regTime:new Date().toISOString(),status:'registered'});
-  saveState(S);renderAdmin();
+  await push(ref(db,'regs'),{empId,empName,kids,adults,regTime:new Date().toISOString(),status:'registered'});
   showMsg('addMsg',`${empName} 报名成功 🎉`,'a-ok');
   ['aEmpId','aEmpName','ak1n','ak1i','ak2n','ak2i','aa1n','aa1i','aa2n','aa2i','aa3n','aa3i'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
-}
+};
 
-function stab(t,el){
+window.stab=function(t,el){
   document.querySelectorAll('.sub-tab').forEach(x=>x.className='sub-tab');
   el.className='sub-tab on';
   ['excel','manual','manage'].forEach(k=>{document.getElementById('st-'+k).style.display=k===t?'block':'none';});
   if(t==='manage')renderEmpManage();
-}
+};
 
-function aTab(t,el){
+window.aTab=function(t,el){
   document.querySelectorAll('.tab-row .tab').forEach(x=>x.classList.remove('active'));
   el.classList.add('active');
   ['overview','import','add'].forEach(k=>{document.getElementById('a-'+k).style.display=k===t?'block':'none';});
-  if(t==='overview')renderAdmin();
   if(t==='import')renderEmpManage();
-}
+};
 
 function showMsg(id,txt,cls){
   const el=document.getElementById(id);if(!el)return;
   el.innerHTML=`<div class="alert ${cls}">${txt}</div>`;
   setTimeout(()=>{if(el)el.innerHTML='';},4000);
 }
-
-renderAdmin();
 </script>
 </body>
 </html>
